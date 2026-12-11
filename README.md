@@ -138,14 +138,15 @@ Build and install with the upstream scripts:
 
 ```bash
 make IASL=/path/to/iasl     # or leave iasl at .tools/iasl
-./Scripts/install-all.sh
+EFI_DISK=disk2s1 ./Scripts/install-all.sh   # 1401 USB EFI on this unit
 sudo reboot
 ```
 
 `install-all.sh` backs up `config.plist`, adds `SSDT-NITRO.aml` to `ACPI > Add`,
 installs `NitroEC.kext` into `/Library/Extensions`, and installs the daemon and
-app. If macOS asks after the first boot, allow the kext in
-**System Settings → Privacy & Security**, then reboot again.
+app. `EFI_DISK` defaults to `disk0s1` (internal ESP); pass the ESP you actually
+boot from (`diskutil list`). If macOS asks after the first boot, allow the kext
+in **System Settings → Privacy & Security**, then reboot again.
 
 The AN515-56 port uses the same SSDT and kext; the verified hardware results are
 in the table above and in [docs/AN515-56.md](docs/AN515-56.md). The first daemon

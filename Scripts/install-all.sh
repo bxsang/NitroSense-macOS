@@ -7,7 +7,7 @@
 #   ./Scripts/install-all.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-sudo "$HERE/install.sh"
+sudo EFI_DISK="${EFI_DISK:-disk0s1}" "$HERE/install.sh"
 sudo "$HERE/install-daemon.sh" || echo "nitrod will connect after the reboot (it waits for the kext)"
 "$HERE/install-app.sh"
 echo
