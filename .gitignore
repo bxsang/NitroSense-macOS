@@ -1,5 +1,7 @@
 build/
+build-probe/
 dist/
+probe/
 .tools/
 .DS_Store
 *.bak-*

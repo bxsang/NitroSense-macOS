@@ -19,6 +19,7 @@ enum : uint32_t {
     kRegUSBCharge   = 0x08,  // 0x0F = USB power-off charging on, 0x1F = off
     kRegGPUFanMode  = 0x21,
     kRegCPUFanMode  = 0x22,
+    kRegNitroMode   = 0x2C,  // OPMS: 0 quiet, 1 default, 4 extreme
     kRegCPUFanSpeed = 0x37,
     kRegGPUFanSpeed = 0x3A,
 
@@ -48,6 +49,10 @@ static bool isZoneMask(uint8_t v) { return v == 1 || v == 2 || v == 4 || v == 8;
 static bool isFanGroup(uint8_t v) { return v == 1 || v == 4; }
 
 bool NitroEC::isWriteAllowed(uint32_t offset, uint32_t value) {
+#ifdef NITRO_READONLY
+    (void)offset; (void)value;
+    return false;   // probe build: never touch the EC
+#else
     switch (offset) {
     case kRegCPUFanMode:
         return value == kCPUFanAuto || value == kCPUFanMax || value == kCPUFanManual;
@@ -56,6 +61,8 @@ bool NitroEC::isWriteAllowed(uint32_t offset, uint32_t value) {
     case kRegCPUFanSpeed:
     case kRegGPUFanSpeed:
         return value >= kFanSpeedMin && value <= kFanSpeedMax;
+    case kRegNitroMode:
+        return value == 0x00 || value == 0x01 || value == 0x04;
     case kRegKBTimeout:
         return value == 0x00 || value == 0x1E;
     case kRegUSBCharge:
@@ -65,6 +72,7 @@ bool NitroEC::isWriteAllowed(uint32_t offset, uint32_t value) {
     default:
         return false;
     }
+#endif
 }
 
 // Battery-health WMI (\_SB.PC00.WMID.WMBE), all forwarded to BIOS SMM.
@@ -83,6 +91,18 @@ static bool isZeroFrom(const uint8_t *in, uint32_t start) {
 }
 
 bool NitroEC::isWMBHAllowed(uint32_t opcode, const uint8_t *in) {
+#ifdef NITRO_READONLY
+    // Probe build: only firmware getters, never a setter.
+    switch (opcode) {
+    case kWMBHGetGamingLED: return in[0] == 0x08 && isZeroFrom(in, 1);
+    case kWMBHGetSensor:    return in[0] <= 2;
+    case kWMBHGetZoneRGB:   return isZoneMask(in[0]);
+    case kWMBHGetFanSpeed:  return isFanGroup(in[0]);
+    case kWMBHGetFanTable:  return true;
+    case kWMBHGetLEDMode:   return true;
+    default:                return false;
+    }
+#else
     switch (opcode) {
     case kWMBHSetGamingLED:
         // Only the keyboard zone-enable form used by the Linux driver for AN515-57.
@@ -107,9 +127,14 @@ bool NitroEC::isWMBHAllowed(uint32_t opcode, const uint8_t *in) {
     default:
         return false;
     }
+#endif
 }
 
 bool NitroEC::isWMBEAllowed(uint32_t method, const uint8_t *in) {
+#ifdef NITRO_READONLY
+    (void)in;
+    return method == kWMBEGetHealth;
+#else
     switch (method) {
     case kWMBEGetHealth:
         return in[0] == 1 && in[1] == kHealthMaskLimit && isZeroFrom(in, 2);
@@ -118,6 +143,7 @@ bool NitroEC::isWMBEAllowed(uint32_t method, const uint8_t *in) {
     default:
         return false;
     }
+#endif
 }
 
 // MARK: - NitroEC
@@ -144,19 +170,40 @@ bool NitroEC::start(IOService *provider) {
 
     acpi->retain();
 
+#ifdef NITRO_READONLY
+    LOG("started, SSDT v%u [READ-ONLY probe; EC is not read until nitroctl runs]", version);
+#else
     uint8_t cpuTemp = 0;
     if (readByte(0xB0, &cpuTemp) == kIOReturnSuccess)
         LOG("started, SSDT v%u, CPU temp %u C", version, cpuTemp);
+#endif
 
     setProperty("NitroEC SSDT Version", version, 32);
+
+    UInt32 ecBase = 0;
+    if (acpi->evaluateInteger("RBAS", &ecBase) == kIOReturnSuccess) {
+        OSNumber *base = OSNumber::withNumber(ecBase, 32);
+        if (base) {
+            setProperty("NitroEC EC Base", base);
+            base->release();
+        }
+    }
+#ifdef NITRO_READONLY
+    setProperty("NitroEC ReadOnly", true);
+#else
+    setProperty("NitroEC ReadOnly", false);
+#endif
+
     registerService();
     return true;
 }
 
 void NitroEC::stop(IOService *provider) {
+#ifndef NITRO_READONLY
     // Never leave the fans in manual mode without a driver behind them.
     writeByte(kRegCPUFanMode, kCPUFanAuto);
     writeByte(kRegGPUFanMode, kGPUFanAuto);
+#endif
     OSSafeReleaseNULL(acpi);
     IOService::stop(provider);
 }

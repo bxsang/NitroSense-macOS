@@ -288,16 +288,24 @@ func setFan(_ ec: NitroEC, _ units: [FanUnit], mode: String, percent: Int?, viaW
 
 let nitroModes: [String: UInt8] = ["quiet": 0x00, "default": 0x01, "extreme": 0x04]
 
-// The firmware nudges \ODV0 relative to its current value for Quiet (-1) and
-// Extreme (+1) and resets it to \ODV1 for Default, so always pass through Default
-// first to keep repeated calls from drifting.
+// MARK: - Operating mode (OPMS 0x2C)
+// AN515-57: set through firmware WMBH 0x16 sub 0x0B, always passing Default first
+// because the firmware moves ODV0 relative to the current mode.
+// AN515-56: that Default call answers status 0x03, so fall back to the EC OPMS
+// register 0x2C, which the Linux projects use directly (0 quiet, 1 default, 4 extreme).
 func setNitroMode(_ ec: NitroEC, _ name: String) throws {
     guard let value = nitroModes[name] else {
         throw NitroECError(description: "mode must be quiet, default or extreme")
     }
-    try checkWMBH(try ec.wmbh(0x16, [0x0B, 0x01]), "mode default")
-    if value != 0x01 {
-        try checkWMBH(try ec.wmbh(0x16, [0x0B, value]), "mode \(name)")
+
+    let defaultAccepted = ((try? ec.wmbh(0x16, [0x0B, 0x01]))?.first ?? 0xFF) == 0
+    if defaultAccepted {
+        try checkWMBH(try ec.wmbh(0x16, [0x0B, 0x01]), "mode default")
+        if value != 0x01 {
+            try checkWMBH(try ec.wmbh(0x16, [0x0B, value]), "mode \(name)")
+        }
+    } else {
+        try ec.writeByte(Reg.nitroMode, Int(value))
     }
 }
 

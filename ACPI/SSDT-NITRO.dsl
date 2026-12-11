@@ -1,9 +1,14 @@
 /*
- * SSDT-NITRO — EC access for NitroEC.kext on Acer Nitro 5 AN515-57 (macOS only).
+ * SSDT-NITRO — EC access for NitroEC.kext on Acer Nitro 5 (macOS only).
  *
- * The firmware maps EC RAM 1:1 at SystemMemory 0xFE0B0800 (DSDT regions PECM/ECMM
- * under \_SB.PC00.LPCB.EC0) and accesses every EC field through it. We use the
- * same window, with the same Lock semantics, so no raw 0x62/0x66 port I/O happens.
+ * AN515-57 original; AN515-56 port keeps the same `\_SB.PC00.WMID` and
+ * `\_SB.PC00.LPCB.PS2K` paths. The firmware maps EC RAM 1:1 at SystemMemory
+ * 0xFE0B0800 (DSDT regions PECM/ECMM under \_SB.PC00.LPCB.EC0) and accesses
+ * every EC field through it. We use the same window, with the same Lock
+ * semantics, so no raw 0x62/0x66 port I/O happens.
+ *
+ * If an AN515-56 DSDT dump shows a different base, change ECBA below and
+ * rebuild; `RBAS` lets userspace report which base this SSDT is using.
  *
  * v1: read-only. v2: WE1B byte write. v3: WMBX -> firmware WMBH (gaming WMI).
  * v4: WMEX -> firmware WMBE (battery health WMI). Which offsets/values may be written is
@@ -56,8 +61,17 @@ DefinitionBlock ("", "SSDT", 2, "NITRO", "NITROEC", 0x00001000)
                 Return (0x04)
             }
 
+            // EC RAM base used by this SSDT (diagnostics; same value as the
+            // firmware's PECM/ECMM region on AN515-57 and, pending DSDT check,
+            // on AN515-56).
+            Name (ECBA, 0xFE0B0800)
+            Method (RBAS, 0, NotSerialized)
+            {
+                Return (ECBA)
+            }
+
             // EC RAM window 0x00..0xFF, same mapping as the firmware's PECM
-            OperationRegion (ERDM, SystemMemory, 0xFE0B0800, 0x0100)
+            OperationRegion (ERDM, SystemMemory, ECBA, 0x0100)
             Field (ERDM, ByteAcc, Lock, Preserve)
             {
                 BUF0,   2048
@@ -83,7 +97,7 @@ DefinitionBlock ("", "SSDT", 2, "NITRO", "NITROEC", 0x00001000)
                     Return (Ones)
                 }
 
-                OperationRegion (EWB1, SystemMemory, (0xFE0B0800 + Arg0), One)
+                OperationRegion (EWB1, SystemMemory, (ECBA + Arg0), One)
                 Field (EWB1, ByteAcc, Lock, Preserve)
                 {
                     BYT0,   8

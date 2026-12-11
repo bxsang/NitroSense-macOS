@@ -4,7 +4,8 @@
 SDK      := $(shell xcrun --show-sdk-path)
 CLANGRT  := $(shell dirname $$(xcrun -f clang))/../lib/clang/$(shell xcrun clang -dumpversion | cut -d. -f1)/lib/darwin
 IASL     ?= $(CURDIR)/.tools/iasl
-BUILD    := build
+BUILD    ?= build
+READONLY ?= 0
 
 KEXT     := $(BUILD)/NitroEC.kext
 KEXT_SRC := Kext/NitroEC.cpp Kext/NitroEC_info.c
@@ -14,12 +15,18 @@ KFLAGS := -arch x86_64 -mmacosx-version-min=15.5 -isysroot $(SDK) \
 	-I$(SDK)/System/Library/Frameworks/Kernel.framework/Headers \
 	-mkernel -nostdlib -fno-builtin -fno-common -fno-stack-protector \
 	-DKERNEL -DKERNEL_PRIVATE -DDRIVER_PRIVATE -DAPPLE -DNeXT -O2 -Wall
+ifeq ($(READONLY),1)
+KFLAGS += -DNITRO_READONLY
+endif
 KCXXFLAGS := -fapple-kext -std=gnu++17 -fno-rtti -fno-exceptions -fno-asynchronous-unwind-tables
 KLDFLAGS  := -Xlinker -kext -L$(SDK)/usr/lib -lkmodc++ -lkmod $(CLANGRT)/libclang_rt.cc_kext.a
 
-.PHONY: all kext ssdt cli daemon app release clean
+.PHONY: all kext ssdt cli daemon app release clean probe
 
 all: ssdt kext cli daemon app
+
+probe:
+	$(MAKE) BUILD=build-probe READONLY=1 all
 
 ssdt: $(BUILD)/SSDT-NITRO.aml
 $(BUILD)/SSDT-NITRO.aml: ACPI/SSDT-NITRO.dsl
@@ -75,10 +82,12 @@ VERSION ?= 1.1.1
 REL     := dist/NitroSense-macOS-$(VERSION)
 release: all
 	rm -rf $(REL) $(REL).zip
-	mkdir -p $(REL)/build $(REL)/Scripts
+	mkdir -p $(REL)/build $(REL)/Scripts $(REL)/docs
 	cp -R $(BUILD)/NitroSense.app $(BUILD)/NitroEC.kext $(BUILD)/SSDT-NITRO.aml $(BUILD)/nitrod $(BUILD)/nitroctl $(REL)/build/
 	cp Scripts/install-all.sh Scripts/install.sh Scripts/install-daemon.sh Scripts/install-app.sh \
+	   Scripts/test-writable.sh Scripts/verify-probe.py \
 	   Scripts/uninstall.sh Scripts/uninstall-daemon.sh Scripts/check-reapply.sh $(REL)/Scripts/
 	cp README.md LICENSE $(REL)/
+	cp docs/AN515-56.md $(REL)/docs/
 	cd dist && ditto -c -k --keepParent NitroSense-macOS-$(VERSION) NitroSense-macOS-$(VERSION).zip
 	shasum -a 256 $(REL).zip
