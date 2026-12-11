@@ -696,6 +696,13 @@ struct MiniFan: View {
 
 // MARK: - Snapshot support (ImageRenderer cannot draw ScrollView content)
 
+private struct SnapshotModeKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
-    @Entry var snapshotMode = false
+    var snapshotMode: Bool {
+        get { self[SnapshotModeKey.self] }
+        set { self[SnapshotModeKey.self] = newValue }
+    }
 }
